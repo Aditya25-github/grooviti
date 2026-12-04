@@ -184,7 +184,7 @@ const Navbar = ({ setShowLogin }) => {
         >
           Events
         </Link>
-        <a href="https://www.sports.grooviti.com/">Sports</a>
+        <a href="grooviti-sports.onrender.com.">Sports</a>
         <Link
           to="/community"
           onClick={() => {
