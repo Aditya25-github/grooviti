@@ -18,7 +18,8 @@ import {
   FaTimes,
   FaUserAlt,
 } from "react-icons/fa";
-
+import { useContext } from "react";
+import { StoreContext } from "../../../context/StoreContext"; // adjust path
 
 
 // Helper for downloads
@@ -109,7 +110,8 @@ const List = ({ url }) => {
   const [showAttendance, setShowAttendance] = useState(false);
   const [eventRevenue, setEventRevenue] = useState({});
   const navigate = useNavigate();
-
+  const { token } = useContext(StoreContext);
+  // const token = localStorage.getItem("eventHostToken");
   const listMyEvents = async () => {
     const email = localStorage.getItem("organizerEmail");
     if (!email) {
@@ -160,21 +162,70 @@ const List = ({ url }) => {
   }
 };
 
-  const RemoveEvent = async (eventId) => {
+  const downloadPhonesCSV = async (eventId = null) => {
     try {
-      const response = await axios.post(`${url}/api/event/remove`, {
-        id: eventId,
-      });
+      const endpoint = eventId 
+        ? `${url}/api/organizer/export-phones?eventId=${eventId}` 
+        : `${url}/api/organizer/export-phones`;
+        
+      const response = await axios.get(endpoint);
       if (response.data.success) {
-        setSelected(null);
-        await listMyEvents();
-        toast.success(response.data.message);
-      } else toast.error("Error deleting event");
-    } catch {
-      toast.error("Network error: Unable to delete event");
+        const phones = response.data.data;
+        if (phones.length === 0) {
+          toast.info("No phone numbers found.");
+          return;
+        }
+        const csv = arrayToCsv(phones);
+        downloadFile({
+          data: csv,
+          fileName: eventId ? `${selected?.name || "event"}-phones.csv` : "all-events-phones.csv",
+          mimeType: "text/csv;charset=utf-8",
+        });
+        toast.success("Phone numbers exported successfully!");
+      } else {
+        toast.error("Failed to export phone numbers");
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error("Network error: Unable to export phone numbers");
     }
   };
 
+const RemoveEvent = async (eventId) => {
+  try {
+    const confirmDelete = window.confirm(
+      "⚠️ Are you sure you want to delete this event?"
+    );
+    if (!confirmDelete) return;
+
+    const password = prompt("🔐 Enter your password to confirm deletion");
+    if (!password) return;
+
+    const response = await axios.post(
+      `${url}/api/event/remove`,
+      {
+        id: eventId,
+        password,
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`, // 🔥 NOW WORKS
+        },
+      }
+    );
+
+    if (response.data.success) {
+      setSelected(null);
+      await listMyEvents();
+      toast.success(response.data.message);
+    } else {
+      toast.error(response.data.message);
+    }
+
+  } catch {
+    toast.error("Network error");
+  }
+};
   // Fetch buyers/attendance for selected event
   const loadPeopleData = async (eventId, isAttendance = false) => {
     setBuyersLoading(true);
@@ -325,8 +376,8 @@ const List = ({ url }) => {
         <select className="filter-select">
           <option>All Categories</option>
         </select>
-        <button className="filter-actions">
-          <FaDownload /> Export
+        <button className="filter-actions" onClick={() => downloadPhonesCSV()}>
+          <FaDownload /> Export All Phones (CSV)
         </button>
       </div>
       <div className="event-card-list">
@@ -496,6 +547,12 @@ const List = ({ url }) => {
                 >
                   <FaCheck />{" "}
                   {buyersLoading && showAttendance ? "Loading..." : "View Attendance"}
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => downloadPhonesCSV(selected._id)}
+                >
+                  <FaDownload /> Export Phones (CSV)
                 </button>
               </div>
             </div>

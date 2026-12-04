@@ -336,7 +336,9 @@ const sendBookingEmail = async (userEmail, booking) => {
 
     const pdfTicket = await generateTicketPDF(booking);
     console.log("✅ PDF Generated Successfully");
+    
     const whatsappLink = "https://chat.whatsapp.com/G1mFjsA2Ac5JxBGqcAM1PM";
+    
     const mailOptions = {
       from: `"Grooviti Team" <groov.iti25@gmail.com>`,
       to: userEmail,
@@ -415,19 +417,23 @@ const sendBookingEmail = async (userEmail, booking) => {
           content: pdfTicket,
         },
       ],
+      // Tracking headers for Brevo
+      headers: {
+        "X-Mailin-custom": JSON.stringify({ orderId: booking?.orderId })
+      }
     };
 
     console.log("📧 Sending email to:", userEmail);
 
     // ✅ TIMEOUT + SAFE SEND (IMPORTANT FIX)
-    const result = await Promise.race([
+    await Promise.race([
       transporter.sendMail(mailOptions),
       new Promise((_, reject) =>
         setTimeout(() => reject(new Error("Email timeout after 15s")), 15000),
       ),
     ]);
 
-    console.log("✅ Email Sent Successfully!", result);
+    console.log("✅ Email Sent Successfully!");
   } catch (error) {
     console.error("❌ Error sending email:", error.message || error);
   }
@@ -533,7 +539,7 @@ const userOrders = async (req, res) => {
     res.json({ success: false, message: "Error" });
   }
 };
-// fetches particular order from event organizers
+// fetches particular order from event organizers (Confirmed only)
 const listOrders = async (req, res) => {
   try {
     const organizerEmail = req.query.email;
@@ -543,13 +549,33 @@ const listOrders = async (req, res) => {
         .status(400)
         .json({ success: false, message: "Email is required" });
     }
+
+    // Get all events belonging to this organizer
     const organizerEvents = await ticketModel.find({ organizerEmail });
+    const eventIdToName = {};
+    organizerEvents.forEach((event) => {
+      eventIdToName[event._id.toString()] = event.name;
+    });
+    const eventIds = Object.keys(eventIdToName);
 
-    const eventIds = organizerEvents.map((event) => event._id.toString());
+    // Find only confirmed/paid bookings that include any of these event IDs
+    // items._id is the correct field (not items.eventId)
+    const rawOrders = await bookingModel.find({
+      "items._id": { $in: eventIds },
+      payment: true,
+    });
 
-    // Step 3: Find bookings that include any of these event IDs
-    const orders = await bookingModel.find({
-      "items.eventId": { $in: eventIds },
+    // Attach eventName to each order for the frontend
+    const orders = rawOrders.map((order) => {
+      const orderObj = order.toObject();
+      // Derive event name from the first matching item
+      const matchingItem = orderObj.items.find(
+        (item) => item._id && eventIdToName[item._id.toString()]
+      );
+      orderObj.eventName = matchingItem
+        ? eventIdToName[matchingItem._id.toString()]
+        : orderObj.address?.event || "Unknown Event";
+      return orderObj;
     });
 
     res.json({ success: true, data: orders });
@@ -637,6 +663,10 @@ const getBuyersByEvent = async (req, res) => {
       Team_member_name_10: booking.address?.Team_member_name_10 || "",
       event: booking.address?.event || "",
       attendance: booking.attendance || false,
+      emailSent: booking.emailSent || false,
+      emailDelivered: booking.emailDelivered || false,
+      emailOpened: booking.emailOpened || false,
+      whatsappClicked: booking.whatsappClicked || false,
     }));
 
     res.json({ success: true, buyers });
